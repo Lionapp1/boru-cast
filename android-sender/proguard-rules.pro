@@ -1,0 +1,5 @@
+-keep class fi.iki.elonen.** { *; }
+-dontwarn fi.iki.elonen.**
+-keep class org.json.** { *; }
+-dontwarn org.json.**
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod

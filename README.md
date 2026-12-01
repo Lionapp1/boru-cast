@@ -49,13 +49,21 @@ Gereksinimler:
 Komutlar:
 
 ```bash
-gradle :android-sender:assembleDebug
-gradle :android-receiver-tv:assembleDebug
+gradle :android-sender:assembleDebug :android-receiver-tv:assembleDebug
+# İmzalı release (keystore.properties gerekli)
+gradle :android-sender:assembleRelease :android-receiver-tv:assembleRelease -PversionName=0.2.0 -PversionCode=2
 ```
 
 APK çıktıları:
-- `android-sender/build/outputs/apk/debug/`
-- `android-receiver-tv/build/outputs/apk/debug/`
+- `android-sender/build/outputs/apk/debug|release/`
+- `android-receiver-tv/build/outputs/apk/debug|release/`
+
+## İmzalama ve sürüm
+
+- İmzalama/secrets/tag release akışı: [`docs/RELEASE_SIGNING.md`](docs/RELEASE_SIGNING.md)
+- `v*` tag push edildiğinde GitHub Actions APK'ları derler ve Release'e ekler.
+- Release imzası için repo secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+- Secrets yoksa CI debug APK üretir; bu, mağaza/kalıcı güncelleme imzası yerine geçmez.
 
 ## Güvenlik ilkeleri
 

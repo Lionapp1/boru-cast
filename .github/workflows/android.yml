@@ -3,12 +3,13 @@ name: Android CI
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk
@@ -35,24 +36,68 @@ jobs:
       - name: Install Android SDK packages
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
-          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"             "platform-tools"             "platforms;android-35"             "build-tools;35.0.0"
 
-      - name: Build debug APKs
-        run: gradle :android-sender:assembleDebug :android-receiver-tv:assembleDebug --stacktrace
+      - name: Prepare release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > release-keystore.jks
+            cat > keystore.properties <<PROPS
+          storeFile=release-keystore.jks
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          keyPassword=$ANDROID_KEY_PASSWORD
+          PROPS
+            echo "SIGNING=release" >> $GITHUB_ENV
+          else
+            echo "SIGNING=debug" >> $GITHUB_ENV
+          fi
+
+      - name: Compute version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            V="${GITHUB_REF_NAME#v}"
+            CODE="${GITHUB_RUN_NUMBER}"
+          else
+            V="0.1.0-dev.${GITHUB_RUN_NUMBER}"
+            CODE="${GITHUB_RUN_NUMBER}"
+          fi
+          echo "name=$V" >> $GITHUB_OUTPUT
+          echo "code=$CODE" >> $GITHUB_OUTPUT
+
+      - name: Build APKs
+        run: |
+          if [ "$SIGNING" = "release" ]; then
+            gradle :android-sender:assembleRelease :android-receiver-tv:assembleRelease               -PversionName=${{ steps.ver.outputs.name }} -PversionCode=${{ steps.ver.outputs.code }} --stacktrace
+          else
+            gradle :android-sender:assembleDebug :android-receiver-tv:assembleDebug               -PversionName=${{ steps.ver.outputs.name }} -PversionCode=${{ steps.ver.outputs.code }} --stacktrace
+          fi
 
       - name: Upload sender APK
         uses: actions/upload-artifact@v4
         with:
-          name: boru-cast-sender-debug-apk
-          path: android-sender/build/outputs/apk/debug/*.apk
+          name: boru-cast-sender-apk
+          path: android-sender/build/outputs/apk/**/*.apk
           if-no-files-found: error
 
       - name: Upload receiver APK
         uses: actions/upload-artifact@v4
         with:
-          name: boru-cast-receiver-tv-debug-apk
-          path: android-receiver-tv/build/outputs/apk/debug/*.apk
+          name: boru-cast-receiver-tv-apk
+          path: android-receiver-tv/build/outputs/apk/**/*.apk
           if-no-files-found: error
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            android-sender/build/outputs/apk/**/*.apk
+            android-receiver-tv/build/outputs/apk/**/*.apk
