@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.delay
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -53,7 +54,7 @@ class ReceiverActivity : ComponentActivity() {
 private fun ReceiverScreen(server: ReceiverServer) {
     var pin by remember { mutableStateOf(server.pairingPin) }
     var url by remember { mutableStateOf(findLocalIpv4()?.let { "http://$it:8081" } ?: "Ağ bulunamadı") }
-    var status by remember { mutableStateOf("Eşleşme bekleniyor") }
+    var status by remember { mutableStateOf("Aynı Wi-Fi'daki telefondan bağlanmayı bekliyor") }
     var lastMedia by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(server) {
@@ -61,6 +62,13 @@ private fun ReceiverScreen(server: ReceiverServer) {
             status = s
             if (media != null) lastMedia = media
             pin = server.pairingPin
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            url = findLocalIpv4()?.let { "http://$it:8081" } ?: "Ağ bulunamadı"
+            pin = server.pairingPin
+            delay(3000)
         }
     }
 
@@ -73,7 +81,7 @@ private fun ReceiverScreen(server: ReceiverServer) {
                     Column(Modifier.weight(1f).background(Panel, RoundedCornerShape(22.dp)).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("PIN", color = Muted, fontWeight = FontWeight.Bold)
                         Text(pin, fontSize = 52.sp, fontWeight = FontWeight.Black, letterSpacing = 6.sp)
-                        Text("Telefondaki BÖRÜ CAST uygulamasına bu PIN'i gir", color = Muted)
+                        Text("Telefondaki BÖRÜ CAST uygulamasında bu PIN'i gir", color = Muted)
                         Spacer(Modifier.height(12.dp))
                         createQrBitmap(url)?.let {
                             Image(it.asImageBitmap(), "QR", Modifier.size(220.dp).background(Color.White, RoundedCornerShape(12.dp)).padding(8.dp))
@@ -86,9 +94,9 @@ private fun ReceiverScreen(server: ReceiverServer) {
                         Text(status, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
                         lastMedia?.let { Text("Son içerik: $it", color = Muted) }
                         Text("• Telefon ve TV aynı Wi-Fi ağında olmalı.", color = Muted)
+                        Text("• Gönderici uygulama aynı ağdaysa alıcıyı otomatik bulabilir.", color = Muted)
                         Text("• PIN 5 dakika geçerlidir ve tek kullanımlıktır.", color = Muted)
-                        Text("• Bu alıcı tarayıcı üzerinden medya ve dosya alabilir.", color = Muted)
-                        Text("• Ekran yansıtma ve tam uzaktan kumanda geliştirme aşamasındadır.", color = Muted)
+                        Text("• Ekran yansıtma ve tam uzaktan kumanda henüz geliştirme aşamasındadır.", color = Muted)
                     }
                 }
             }
