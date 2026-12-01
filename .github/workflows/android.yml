@@ -32,9 +32,6 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      # The runner already includes Android command-line tools. Avoid
-      # android-actions/setup-android here: its legacy "tools" package
-      # request currently fails because that SDK package is discontinued.
       - name: Install Android SDK packages
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
@@ -43,12 +40,19 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      - name: Build debug APK
-        run: gradle :android-sender:assembleDebug --stacktrace
+      - name: Build debug APKs
+        run: gradle :android-sender:assembleDebug :android-receiver-tv:assembleDebug --stacktrace
 
-      - name: Upload APK
+      - name: Upload sender APK
         uses: actions/upload-artifact@v4
         with:
-          name: boru-cast-debug-apk
+          name: boru-cast-sender-debug-apk
           path: android-sender/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload receiver APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: boru-cast-receiver-tv-debug-apk
+          path: android-receiver-tv/build/outputs/apk/debug/*.apk
           if-no-files-found: error

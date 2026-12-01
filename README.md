@@ -2,59 +2,68 @@
 
 **Telefonundan televizyona. Yerel ağda, sade ve güvenli.**
 
-BÖRÜ CAST; Android telefonlardan Android TV'ye veya tarayıcı üzerinden açılabilen TV alıcısına fotoğraf, video, müzik ve dosya göndermek; ekran yansıtmak ve temel uzaktan kontrol sağlamak için geliştirilen açık kaynaklı bir projedir.
+BÖRÜ CAST; Android telefonlardan Android TV alıcısına veya tarayıcı üzerinden açılabilen TV alıcısına fotoğraf, video, müzik ve dosya göndermek için geliştirilen açık kaynaklı bir projedir.
 
-## Hedefler
-- Android gönderici uygulaması (Kotlin + Jetpack Compose)
-- Android TV alıcısı
-- Tarayıcı tabanlı alıcı (akıllı TV tarayıcıları için)
-- Yerel ağda cihaz keşfi ve QR/PIN ile eşleştirme
-- Fotoğraf, video, müzik ve dosya aktarımı
-- MediaProjection izniyle canlı ekran yansıtma
-- Oynat/duraklat, ses ve bağlantı kontrolü
-- Türkçe arayüz, koyu/açık tema ve erişilebilir tasarım
+## Bu depoda neler var
 
-## Geliştirme durumu — 0.1.0
-- [x] Android/Compose proje iskeleti
-- [x] Türkçe başlangıç arayüzü
-- [x] Fotoğraf, video, ses ve dosya seçicileri
-- [x] GitHub Actions debug APK derleme hattı
-- [ ] Android TV alıcısı
-- [ ] Tarayıcı alıcısı
-- [ ] Gerçek cihaz keşfi ve eşleştirme
-- [x] Aynı Wi-Fi ağında tarayıcı üzerinden fotoğraf/video/ses akışı ve dosya indirme
-- [ ] Android TV yerel alıcı uygulaması
-- [ ] MediaProjection + WebRTC ekran yansıtma
-- [ ] Uzaktan kumanda
+- **`android-sender`**: Android telefon gönderici uygulaması (Kotlin + Jetpack Compose).
+- **`android-receiver-tv`**: Android TV / Android cihazlar için yerel alıcı uygulaması. PIN üretir, QR gösterir, aynı ağdaki göndericiden medya/dosya kabul eder.
 
+## Mevcut çalışan akışlar
 
-## Şu an çalışan aktarım (tarayıcı alıcısı)
-1. Telefon ve televizyonu aynı Wi-Fi ağına bağla.
-2. Android uygulamasında Fotoğraf/video, Müzik veya Dosya gönder bölümünden bir içerik seç.
-3. **TV'ye aktarımı başlat** düğmesine dokun.
-4. Uygulamanın gösterdiği `http://telefon-ip:8080` adresini televizyonun internet tarayıcısına yaz.
-5. Desteklenen fotoğraf, video ve ses dosyaları tarayıcıda açılır. Diğer dosyalar indirme bağlantısıyla alınabilir.
-6. Aktarımı durdurmak için uygulamadaki düğmeyi kullan. Telefon uygulaması açık kalmalıdır.
+### 1) Android TV / Android alıcı uygulaması
+1. TV/Android cihazda `android-receiver-tv` APK'sını kur ve aç.
+2. Alıcı ekranda 6 haneli PIN ve QR/adres gösterir.
+3. Telefondaki `android-sender` uygulamasında alıcı adresini ve PIN'i girip **Eşleştir**.
+4. İçerik seçip **Alıcıya gönder**.
 
-**Geliştirme durumu:** Bu sürüm yerel ağda tarayıcı üzerinden gerçek medya akışı ve dosya indirme sağlar. Otomatik TV keşfi/eşleştirme, ayrı Android TV alıcısı, MediaProjection ile canlı ekran yansıtma ve uzaktan kumanda henüz tamamlanmamıştır. Bu özellikler test edilmeden tamamlandı olarak işaretlenmeyecektir.
+### 2) Tarayıcı alıcısı (yedek)
+1. Telefonda içerik seç.
+2. **Tarayıcı aktarımını başlat**.
+3. TV tarayıcısında gösterilen `http://telefon-ip:8080` adresini aç.
+4. PIN gir; medya oynat veya dosyayı indir.
 
-## Derleme gereksinimleri
+## Geliştirme durumu
+
+- [x] Android/Compose gönderici iskeleti
+- [x] Yerel ağda tarayıcı üzerinden medya/dosya aktarımı
+- [x] PIN tabanlı eşleştirme (tek kullanımlık, süreli)
+- [x] Android alıcı modülü iskeleti (PIN/QR, upload/medya sunumu)
+- [x] GitHub Actions ile iki APK derleme
+- [ ] Otomatik cihaz keşfi (mDNS/NSD)
+- [ ] QR tarayıcıyla tam otomatik eşleştirme
+- [ ] MediaProjection + WebRTC canlı ekran yansıtma
+- [ ] Tam uzaktan kumanda protokolü ve TV odak UX
+- [ ] Gerçek cihaz uçtan uca kabul testleri
+
+> Ekran yansıtma ve tam uzaktan kumanda **geliştirme aşamasındadır**; gerçek cihazda doğrulanmadan tamamlandı sayılmaz.
+
+## Derleme
+
+Gereksinimler:
 - JDK 17
 - Android SDK Platform 35
 - Gradle 8.9
 - Android Gradle Plugin 8.7.3
 
-Derleme komutu: gradle :android-sender:assembleDebug
+Komutlar:
 
-APK çıktısı: android-sender/build/outputs/apk/debug/android-sender-debug.apk
+```bash
+gradle :android-sender:assembleDebug
+gradle :android-receiver-tv:assembleDebug
+```
+
+APK çıktıları:
+- `android-sender/build/outputs/apk/debug/`
+- `android-receiver-tv/build/outputs/apk/debug/`
 
 ## Güvenlik ilkeleri
-- Ekran yakalama yalnızca Android'in sistem izin ekranı üzerinden başlatılır.
-- Varsayılan aktarım modeli aynı yerel ağdır; bulut aktarımı varsayılan değildir.
-- Eşleştirme kodları kısa ömürlü ve tek kullanımlık tasarlanacaktır.
-- Ağ oturumları doğrulanmadan dosya veya komut kabul edilmemelidir.
+
+- Varsayılan aktarım aynı yerel ağdadır; bulut aktarımı varsayılan değildir.
+- PIN kısa ömürlü ve tek kullanımlıktır.
+- Ekran paylaşımı MediaProjection sistem izni olmadan başlatılmayacaktır.
+- Ağ oturumu doğrulanmadan dosya/komut kabul edilmemelidir.
 
 ## Lisans
-MIT
 
-Ayrıntılı PIN/QR eşleştirme, WebRTC yansıtma, dosya aktarımı ve gerçek cihaz kabul kriterleri: [docs/CASTING_AND_PAIRING_SPEC.md](docs/CASTING_AND_PAIRING_SPEC.md).
+MIT

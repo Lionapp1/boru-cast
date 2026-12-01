@@ -43,4 +43,6 @@ Bu belge ürünün bağlantı ve yayın kabul kriterlerini sabitler. Bir özelli
 - Uygulama arka plana alındığında, ekran kilitlendiğinde ve yayın izni iptal edildiğinde güvenli kapanış.
 
 ## Mevcut durum
-Şu anki Android uygulaması, telefondaki seçili içeriği yerel HTTP sunucusuyla tarayıcı alıcısına sunan ilk aktarım temelini içerir. Bu, PIN/QR eşleştirme veya WebRTC ekran yansıtma değildir. Yukarıdaki maddeler henüz geliştirme ve gerçek cihaz doğrulaması gerektirir.
+- `android-sender`: içerik seçme, yerel tarayıcı sunucusu (yedek), NSD ile alıcı bulma, PIN ile eşleştirme ve alıcıya HTTP upload akışı eklendi.
+- `android-receiver-tv`: PIN/QR gösteren, aynı ağdan medya/dosya kabul eden temel alıcı modülü eklendi.
+- **Henüz tamamlanmadı / doğrulanmadı**: otomatik QR tarama ile uçtan uca eşleştirme, MediaProjection + WebRTC canlı ekran yansıtma, tam uzaktan kumanda, dayanıklılık/yeniden bağlanma, gerçek cihaz kabul testleri. Bu maddeler cihazda test edilmeden tamamlandı sayılmaz.

@@ -5,3 +5,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "BoruCast"
 include(":android-sender")
+include(":android-receiver-tv")

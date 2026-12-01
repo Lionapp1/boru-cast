@@ -1,17 +1,11 @@
 package app.borucast.sender
 
 import android.net.Uri
-import android.graphics.Bitmap
 import android.os.Bundle
-import java.net.Inet4Address
-import java.net.NetworkInterface
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -21,20 +15,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.util.concurrent.Executors
 
 private val Ink = Color(0xFF090D18)
 private val Panel = Color(0xFF151D2D)
 private val Cyan = Color(0xFF59D9E8)
 private val Muted = Color(0xFF9AA8BD)
+private val ioExecutor = Executors.newSingleThreadExecutor()
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,8 +45,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun BoruTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = darkColorScheme(primary = Cyan, background = Ink, surface = Panel,
-            onBackground = Color.White, onSurface = Color.White),
+        colorScheme = darkColorScheme(primary = Cyan, background = Ink, surface = Panel, onBackground = Color.White, onSurface = Color.White),
         content = content
     )
 }
@@ -57,85 +53,107 @@ private fun BoruTheme(content: @Composable () -> Unit) {
 @Composable
 private fun BoruHome() {
     val context = LocalContext.current
-    var selected by remember { mutableStateOf("Cihazlar") }
+    val activity = context as ComponentActivity
+    var selectedTab by remember { mutableStateOf("Cihazlar") }
     var pickedName by remember { mutableStateOf<String?>(null) }
     var pickedUri by remember { mutableStateOf<Uri?>(null) }
-    var castServer by remember { mutableStateOf<LocalCastServer?>(null) }
-    var castUrl by remember { mutableStateOf<String?>(null) }
-    var serverError by remember { mutableStateOf<String?>(null) }
-    var showInfo by remember { mutableStateOf(false) }
+    var receiverUrl by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf("Bir içerik seçip alıcıya bağlan.") }
+    var statusError by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var fallbackServer by remember { mutableStateOf<LocalCastServer?>(null) }
+    var fallbackUrl by remember { mutableStateOf<String?>(null) }
+    var receivers by remember { mutableStateOf(listOf<DiscoveredReceiver>()) }
+    val discovery = remember { ReceiverDiscovery(context) { list -> activity.runOnUiThread { receivers = list } } }
+    DisposableEffect(Unit) { discovery.start(); onDispose { discovery.stop() } }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        uri?.let { pickedUri = it; pickedName = it.lastPathSegment ?: "Dosya seçildi"; castServer?.stop(); castServer = null; castUrl = null; serverError = null }
+        uri?.let {
+            pickedUri = it
+            pickedName = it.lastPathSegment ?: "Seçilen dosya"
+            status = "İçerik seçildi. Alıcı PIN'i ile eşleştirip gönder."
+            statusError = false
+        }
     }
+
+    fun runBg(okMsg: String? = null, work: () -> String) {
+        busy = true
+        statusError = false
+        status = "İşlem yapılıyor..."
+        ioExecutor.execute {
+            val result = runCatching(work)
+            (context as? ComponentActivity)?.runOnUiThread {
+                busy = false
+                result.onSuccess { msg -> status = okMsg ?: msg; statusError = false }
+                    .onFailure { e -> status = e.message ?: "Bilinmeyen hata"; statusError = true }
+            }
+        }
+    }
+
     Scaffold(
         containerColor = Ink,
         bottomBar = {
-            NavigationBar(containerColor = Panel, contentColor = Color.White) {
+            NavigationBar(containerColor = Panel) {
                 listOf("Cihazlar", "Medya", "Ayarlar").forEach { item ->
                     NavigationBarItem(
-                        selected = selected == item, onClick = { selected = item },
-                        icon = { Icon(when (item) {
-                            "Medya" -> Icons.Rounded.PermMedia
-                            "Ayarlar" -> Icons.Rounded.Settings
-                            else -> Icons.Rounded.Tv
-                        }, contentDescription = item) },
+                        selected = selectedTab == item, onClick = { selectedTab = item },
+                        icon = { Icon(when (item) { "Medya" -> Icons.Rounded.PermMedia; "Ayarlar" -> Icons.Rounded.Settings; else -> Icons.Rounded.Tv }, item) },
                         label = { Text(item) },
-                        colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan,
-                            selectedTextColor = Cyan, indicatorColor = Color(0xFF233447),
-                            unselectedIconColor = Muted, unselectedTextColor = Muted)
+                        colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF233447), unselectedIconColor = Muted, unselectedTextColor = Muted)
                     )
                 }
             }
         }
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(46.dp).background(
-                        Brush.linearGradient(listOf(Cyan, Color(0xFF3477B9))),
-                        RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Cast, null, tint = Ink, modifier = Modifier.size(27.dp))
+                    Box(Modifier.size(46.dp).background(Brush.linearGradient(listOf(Cyan, Color(0xFF3477B9))), RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Cast, null, tint = Ink)
                     }
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text("BÖRÜ CAST", fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
                         Text("Ekranını özgür bırak.", color = Muted, fontSize = 12.sp)
                     }
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { showInfo = true }) { Icon(Icons.Rounded.Info, "Bilgi", tint = Muted) }
                 }
             }
+
             item {
-                Column(Modifier.fillMaxWidth().background(
-                    Brush.linearGradient(listOf(Color(0xFF18384A), Color(0xFF17243A), Panel)),
-                    RoundedCornerShape(24.dp)).padding(20.dp)) {
-                    Text("BÜYÜK EKRANA\nBAĞLAN", fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.ExtraBold)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Aynı Wi-Fi ağına bağlı cihazları bul ve yayın deneyimini başlat.", color = Muted, fontSize = 13.sp)
-                    Spacer(Modifier.height(18.dp))
-                    Button(onClick = { selected = "Cihazlar"; showInfo = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Ink),
-                        shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                        Icon(Icons.Rounded.Search, null); Spacer(Modifier.width(8.dp))
-                        Text("TV CİHAZI ARA", fontWeight = FontWeight.Bold)
+                Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF18384A), Panel)), RoundedCornerShape(22.dp)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("ALICIYA BAĞLAN", fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
+                    Text("Aynı Wi-Fi'daki BÖRÜ CAST alıcısını seç veya adresini gir.", color = Muted, fontSize = 13.sp)
+                    if (receivers.isEmpty()) {
+                        Text("Bulunan alıcı yok. TV'de alıcı uygulamasını aç.", color = Muted, fontSize = 12.sp)
+                    } else {
+                        receivers.forEach { r ->
+                            OutlinedButton(onClick = { receiverUrl = r.url }, modifier = Modifier.fillMaxWidth()) {
+                                Text("${r.name} • ${r.url}")
+                            }
+                        }
                     }
+                    OutlinedTextField(receiverUrl, { receiverUrl = it }, label = { Text("Alıcı adresi (ör. http://192.168.1.20:8081)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(6) }, label = { Text("6 haneli PIN") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Button(
+                        onClick = {
+                            val base = receiverUrl.trim().ifBlank { status = "Alıcı adresi gir."; statusError = true; return@Button }
+                            val p = pin.trim()
+                            if (p.length != 6) { status = "PIN 6 haneli olmalı."; statusError = true; return@Button }
+                            runBg { CastClient.pair(base, p).token.also { token = it }; "Eşleşme başarılı. Artık içerik gönderebilirsin." }
+                        },
+                        enabled = !busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Ink)
+                    ) { Text(if (token == null) "EŞLEŞTİR" else "YENİDEN EŞLEŞTİR", fontWeight = FontWeight.Bold) }
+                    if (token != null) Text("Eşleşme aktif", color = Cyan, fontSize = 12.sp)
                 }
             }
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("HIZLI ERİŞİM", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                    Spacer(Modifier.weight(1f))
-                    Text("0.1.0 • İlk sürüm", color = Muted, fontSize = 11.sp)
-                }
-            }
+
+            item { SectionTitle("HIZLI ERİŞİM") }
             item { FeatureCard(Icons.Rounded.PhotoLibrary, "Fotoğraf ve video", "Büyük ekranda görüntüle") { picker.launch(arrayOf("image/*", "video/*")) } }
             item { FeatureCard(Icons.Rounded.MusicNote, "Müzik", "Ses dosyalarını seç") { picker.launch(arrayOf("audio/*")) } }
             item { FeatureCard(Icons.Rounded.FolderOpen, "Dosya gönder", "Telefonundan dosya seç") { picker.launch(arrayOf("*/*")) } }
-            item { FeatureCard(Icons.Rounded.ScreenShare, "Ekran yansıtma", "Telefon ekranını paylaş") { showInfo = true } }
+
             item {
                 Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(16.dp)) {
                     Text("Seçilen içerik", color = Muted, fontSize = 12.sp)
@@ -143,123 +161,84 @@ private fun BoruHome() {
                     Text(pickedName ?: "Henüz dosya seçilmedi", fontWeight = FontWeight.SemiBold)
                 }
             }
+
             item {
                 Button(
                     onClick = {
-                        val source = pickedUri
-                        if (source == null) {
-                            serverError = "Önce aktarılacak bir fotoğraf, video, müzik veya dosya seç."
-                        } else {
-                            try {
-                                castServer?.stop()
-                                val server = LocalCastServer(context.getContentResolver(), source)
-                                server.start(fi.iki.elonen.NanoHTTPD.SOCKET_READ_TIMEOUT, false)
-                                castServer = server
-                                val ip = findLocalIpv4()
-                                castUrl = ip?.let { "http://" + it + ":8080/" }
-                                    ?: "IP adresi bulunamadı. Wi-Fi bağlantını kontrol et."
-                                serverError = null
-                            } catch (e: Exception) {
-                                serverError = "Aktarım sunucusu başlatılamadı: " + (e.message ?: "Bağlantı hatası")
-                            }
-                        }
+                        val uri = pickedUri ?: run { status = "Önce bir dosya seç."; statusError = true; return@Button }
+                        val base = receiverUrl.trim()
+                        val t = token
+                        if (base.isBlank() || t == null) { status = "Önce alıcı adresi ve PIN ile eşleştir."; statusError = true; return@Button }
+                        runBg { val r = CastClient.upload(base, t, context.contentResolver, uri); "Gönderildi: ${r.name}" }
                     },
-                    enabled = pickedUri != null,
-                    modifier = Modifier.fillMaxWidth().height(54.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Ink),
-                    shape = RoundedCornerShape(15.dp)
-                ) {
-                    Icon(Icons.Rounded.Cast, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("TV'YE AKTARIMI BAŞLAT", fontWeight = FontWeight.Bold)
+                    enabled = !busy && pickedUri != null,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Ink)
+                ) { Icon(Icons.Rounded.Send, null); Spacer(Modifier.width(8.dp)); Text("ALICIYA GÖNDER", fontWeight = FontWeight.Bold) }
+            }
+
+            item {
+                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Uzaktan komut (deneysel)", fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("play" to "Oynat", "pause" to "Duraklat", "stop" to "Durdur").forEach { (cmd, label) ->
+                            OutlinedButton(onClick = {
+                                val base = receiverUrl.trim(); val t = token ?: return@OutlinedButton
+                                runBg { if (CastClient.command(base, t, cmd)) "Komut gönderildi: $label" else "Komut desteklenmiyor veya başarısız" }
+                            }, enabled = !busy && token != null) { Text(label) }
+                        }
+                    }
+                    Text("Komut desteği alıcının yeteneğine bağlıdır; sahte başarı gösterilmez.", color = Muted, fontSize = 12.sp)
                 }
             }
-            if (castUrl != null) item {
-                Column(Modifier.fillMaxWidth().background(Color(0xFF123344), RoundedCornerShape(18.dp)).padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("TV İLE EŞLEŞTİR", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(8.dp))
-                    Text("PIN: ${castServer?.pairingPin ?: "------"}", fontSize = 30.sp, fontWeight = FontWeight.Black, letterSpacing = 5.sp)
-                    Text("PIN 5 dakika geçerlidir ve tek kullanımlıktır.", color = Muted, fontSize = 11.sp)
-                    Spacer(Modifier.height(12.dp))
-                    val qrBitmap = remember(castUrl) { createQrBitmap(castUrl!!) }
-                    qrBitmap?.let {
-                        Image(bitmap = it.asImageBitmap(), contentDescription = "TV bağlantı QR kodu",
-                            modifier = Modifier.size(180.dp).background(Color.White, RoundedCornerShape(10.dp)).padding(8.dp))
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text("TV tarayıcısında bu adresi aç veya TV'nin QR okuyucusuyla kodu okut:", color = Muted, fontSize = 12.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Text(castUrl!!, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    Text("TV'de açılan ekrana yukarıdaki PIN'i gir. Telefon ve TV aynı Wi-Fi ağında olmalı.", color = Muted, fontSize = 12.sp)
-                    TextButton(onClick = { castServer?.stop(); castServer = null; castUrl = null }) {
-                        Text("Aktarımı durdur", color = Cyan)
+
+            item { SectionTitle("TARAYICI ALTERNATİFİ") }
+            item {
+                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("TV'de uygulama yoksa, telefon bu içerik için yerel web sunucusu açar; TV tarayıcısından adresi gir.", color = Muted, fontSize = 13.sp)
+                    Button(onClick = {
+                        val uri = pickedUri ?: run { status = "Önce içerik seç."; statusError = true; return@Button }
+                        try {
+                            fallbackServer?.stop()
+                            val server = LocalCastServer(context.contentResolver, uri)
+                            server.start()
+                            fallbackServer = server
+                            fallbackUrl = findLocalIpv4()?.let { "http://$it:8080/" } ?: "IP bulunamadı"
+                            status = "Tarayıcı aktarımı hazır. TV tarayıcısında adresi aç ve PIN gir."
+                            statusError = false
+                        } catch (e: Exception) { status = e.message ?: "Sunucu başlatılamadı"; statusError = true }
+                    }, enabled = !busy && pickedUri != null) { Text("Tarayıcı aktarımını başlat") }
+                    fallbackUrl?.let {
+                        Text("Adres: $it", color = Cyan, fontWeight = FontWeight.SemiBold)
+                        Text("PIN: ${fallbackServer?.pairingPin ?: ""}", color = Cyan)
+                        TextButton(onClick = { fallbackServer?.stop(); fallbackServer = null; fallbackUrl = null; status = "Tarayıcı aktarımı durduruldu." }) { Text("Durdur", color = Cyan) }
                     }
                 }
             }
-            if (serverError != null) item {
-                Text(serverError!!, color = Color(0xFFFF8A80), fontSize = 12.sp)
+
+            item {
+                Text(status, color = if (statusError) Color(0xFFFF8A80) else Muted, fontSize = 13.sp)
             }
             item { Text("Yerel Wi-Fi aktarımı • İnternet üzerinden gönderim yapılmaz", color = Muted, fontSize = 11.sp) }
         }
     }
-    DisposableEffect(Unit) { onDispose { castServer?.stop() } }
-    if (showInfo) {
-        AlertDialog(onDismissRequest = { showInfo = false },
-            title = { Text("BÖRÜ CAST • 0.1.0") },
-            text = { Text("Dosya seçtikten sonra TV’ye aktarımı başlat ve TV tarayıcısında gösterilen yerel adresi aç. Bu sürümde tarayıcı üzerinden yerel medya aktarımı vardır. Otomatik cihaz keşfi, canlı ekran yansıtma ve uzaktan kumanda henüz geliştirme aşamasındadır.") },
-            confirmButton = { TextButton(onClick = { showInfo = false }) { Text("Tamam") } },
-            containerColor = Panel, titleContentColor = Color.White, textContentColor = Muted)
-    }
+
+    DisposableEffect(Unit) { onDispose { fallbackServer?.stop() } }
 }
 
+@Composable private fun SectionTitle(t: String) { Text(t, color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp) }
+
 @Composable
-private fun FeatureCard(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String, subtitle: String, onClick: () -> Unit
-) {
-    Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp))
-        .clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(48.dp).background(Color(0xFF203448), RoundedCornerShape(14.dp)),
-            contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Cyan, modifier = Modifier.size(25.dp))
-        }
+private fun FeatureCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(48.dp).background(Color(0xFF203448), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { Icon(icon, null, tint = Cyan) }
         Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            Spacer(Modifier.height(3.dp))
-            Text(subtitle, color = Muted, fontSize = 12.sp)
-        }
+        Column(Modifier.weight(1f)) { Text(title, fontWeight = FontWeight.Bold); Text(subtitle, color = Muted, fontSize = 12.sp) }
         Icon(Icons.Rounded.ChevronRight, null, tint = Muted)
     }
 }
 
-private fun findLocalIpv4(): String? {
-    return try {
-        val interfaces = NetworkInterface.getNetworkInterfaces()
-        while (interfaces.hasMoreElements()) {
-            val addresses = interfaces.nextElement().inetAddresses
-            while (addresses.hasMoreElements()) {
-                val address = addresses.nextElement()
-                if (!address.isLoopbackAddress && address is Inet4Address) return address.hostAddress
-            }
-        }
-        null
-    } catch (_: Exception) {
-        null
-    }
-}
-
-private fun createQrBitmap(value: String): Bitmap? {
-    return try {
-        val matrix = QRCodeWriter().encode(value, BarcodeFormat.QR_CODE, 480, 480)
-        Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888).also { bitmap ->
-            for (x in 0 until 480) for (y in 0 until 480) {
-                bitmap.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
-            }
-        }
-    } catch (_: Exception) {
-        null
-    }
-}
+private fun findLocalIpv4(): String? = try {
+    NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
+        .firstOrNull { !it.isLoopbackAddress && it is Inet4Address }?.hostAddress
+} catch (_: Exception) { null }
